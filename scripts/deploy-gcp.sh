@@ -52,12 +52,38 @@ else
   docker push "$IMAGE"
 fi
 
+# Every stored secret version is billed, disabled ones included. Add a version
+# only when the value has changed, then destroy every version but the newest.
+prune_secret_versions() {
+  local name="$1"
+  local newest old
+  newest="$(gcloud secrets versions list "$name" --project="$PROJECT_ID" \
+    --filter="state=ENABLED" --sort-by="~createTime" --limit=1 --format="value(name)")"
+  if [[ -z "$newest" ]]; then
+    return 0
+  fi
+  for old in $(gcloud secrets versions list "$name" --project="$PROJECT_ID" \
+    --filter="state!=DESTROYED" --format="value(name)"); do
+    if [[ "$old" != "$newest" ]]; then
+      gcloud secrets versions destroy "$old" --secret="$name" --project="$PROJECT_ID" --quiet >/dev/null \
+        || echo "    WARNING: could not destroy version $old of $name"
+    fi
+  done
+}
+
 ensure_secret() {
   local name="$1"
   local value="$2"
+  local current
   if gcloud secrets describe "$name" --project="$PROJECT_ID" &>/dev/null; then
-    echo "    updating secret $name"
-    printf '%s' "$value" | gcloud secrets versions add "$name" --project="$PROJECT_ID" --data-file=-
+    if current="$(gcloud secrets versions access latest --secret="$name" --project="$PROJECT_ID" 2>/dev/null)" \
+      && [[ "$current" == "$value" ]]; then
+      echo "    secret $name unchanged"
+    else
+      echo "    updating secret $name"
+      printf '%s' "$value" | gcloud secrets versions add "$name" --project="$PROJECT_ID" --data-file=-
+    fi
+    prune_secret_versions "$name"
   else
     echo "    creating secret $name"
     printf '%s' "$value" | gcloud secrets create "$name" --project="$PROJECT_ID" --data-file=-
