@@ -54,6 +54,7 @@ elif [[ -n "${FIREBASE_SERVICE_ACCOUNT_PATH:-}" && -f "${FIREBASE_SERVICE_ACCOUN
   export GOOGLE_APPLICATION_CREDENTIALS="${FIREBASE_SERVICE_ACCOUNT_PATH/#\~/$HOME}"
 fi
 
+bash "$ROOT/scripts/ensure-hosting-site.sh" "$PROJECT_ID"
 npx -y firebase-tools@latest deploy --only hosting --project "$PROJECT_ID" --non-interactive
 
 echo ""
